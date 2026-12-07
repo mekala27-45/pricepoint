@@ -20,7 +20,7 @@ npm run typecheck
 npm run build
 ```
 
-The static site and committed serving artifacts work without the raw workbook. A Docker daemon is not required for local development or Python tests. Container build, startup, and HTTP measurement run in CI. To reproduce the public-data evaluation, follow the full rebuild sequence in [the runbook](docs/runbook.md).
+The static site and committed serving artifacts work without the raw workbook. A Docker daemon is not required for local development or Python tests. Container build, startup, smoke checks, and HTTP measurement run in CI. To reproduce the public-data evaluation, follow the full rebuild sequence in [the runbook](docs/runbook.md).
 
 ## Required checks
 

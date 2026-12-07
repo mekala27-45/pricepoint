@@ -19,6 +19,8 @@ The example product and date are present in the committed historical bundle. `GE
 
 Settings are read from environment variables, not automatically from an `.env` file. `PRICEPOINT_REGISTRY` selects the registry directory, `PRICEPOINT_PANEL` selects the aggregated panel, and `PRICEPOINT_SHADOW` enables candidate scoring when set to `true`. The defaults use committed artifacts. Bind a public interface only within an appropriately managed deployment; this service has no authentication layer.
 
+The container image built from `packages/serve/Dockerfile` sets these variables to its copied artifacts and runs as user 10001. Its `HEALTHCHECK` calls `/healthz`. The registry and panel inside the image are owned by root, so the running service cannot change the model it serves. Rebuild the image after any reviewed artifact change; a running container never picks up new files.
+
 ## Startup fails
 
 1. Read the startup exception before changing any artifacts. A missing registry, missing panel, missing incumbent, checksum mismatch, or feature-contract mismatch is intended to stop startup.

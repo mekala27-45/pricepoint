@@ -40,6 +40,13 @@ npm run dev
 
 On Windows PowerShell, the same uv commands work; Make is optional.
 
+The optional container image serves the committed registry and panel as a non-root user. Beyond the Python base image, it holds only the installed serving packages and those two artifacts:
+
+~~~sh
+docker build -f packages/serve/Dockerfile -t pricepoint .
+docker run --rm -p 8000:8000 pricepoint
+~~~
+
 Release wheels contain executable packages. Data, configuration and model artifacts live in the checkout or extracted source archive. Run evidence commands from that directory, or set `PRICEPOINT_ROOT` to its absolute path. Serving can also use explicit `PRICEPOINT_REGISTRY` and `PRICEPOINT_PANEL` paths.
 
 ## Reproduce the evidence
