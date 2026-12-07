@@ -32,7 +32,7 @@ flowchart TD
 | `data` | Workbook normalization, quarantines, signed accounting, gross-demand panel, batch features, independent serving features. |
 | `models` | Baselines, category associations, Tweedie demand model, calibration, temporal evaluation, optimizer, registry, promotion gates. |
 | `serve` | Artifact loading, API validation, prediction and optimization routes, shadow comparisons, HTTP metrics. |
-| `monitor` | Feature PSI, prediction KS, realized-demand error, persisted trigger decisions, delayed historical refits. |
+| `monitor` | Feature PSI, prediction KS, realized-demand error, persisted trigger decisions, delayed historical refits, batch drift reports against the training reference. |
 | `scripts` | Reproducible build, evaluation, packaging, load generation, numerical verification, and publication. |
 | `web` | Static-first explorer and analytical views, with an optional API source configured at build time. |
 

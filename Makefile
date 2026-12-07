@@ -1,4 +1,4 @@
-.PHONY: setup data train evaluate package monitor test lint check serve web
+.PHONY: setup data train evaluate package monitor drift test lint check serve web
 setup:
 	uv sync --frozen
 data:
@@ -10,6 +10,8 @@ package:
 	uv run python -m scripts.package_artifacts
 monitor:
 	uv run pricepoint monitor
+drift:
+	uv run pricepoint drift artifacts/test_features.parquet
 test:
 	uv run pytest --cov --cov-report=term-missing --cov-report=xml
 lint:

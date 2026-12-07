@@ -60,6 +60,29 @@ def monitor() -> None:
 
 
 @app.command()
+def drift(
+    current: Path,
+    reference: Path = Path("artifacts/training_features.parquet"),
+    config: Path = Path("config/drift.json"),
+    output: Path = Path(".cache/drift/report.json"),
+    fail_on_alert: bool = False,
+) -> None:
+    """Compare a feature batch with the training reference and write a JSON drift report."""
+    from pricepoint_monitor.report import write_drift_report
+
+    report = write_drift_report(reference, current, config, output)
+    table = Table("Feature", "Kind", "PSI", "Status")
+    for row in report["features"]:
+        table.add_row(row["name"], row["kind"], f"{row['psi']:.4f}", row["status"])
+    console.print(table)
+    console.print(
+        f"Wrote {output}: {len(report['alerts'])} alerts, {len(report['warnings'])} warnings"
+    )
+    if fail_on_alert and report["drift_detected"]:
+        raise typer.Exit(code=1)
+
+
+@app.command()
 def serve(host: str = "127.0.0.1", port: int = 8000) -> None:
     """Start the service with startup artifact validation."""
     import uvicorn
