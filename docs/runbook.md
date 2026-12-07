@@ -123,6 +123,8 @@ Restart, check `/healthz`, inspect `/v1/models`, and repeat a known prediction. 
 
 Investigate changes in source coverage, availability proxies, product mix, and calendar features before treating PSI as evidence that retraining will help. The monitoring replay uses C2 on its documented historical universe; it is not a report of live B2 production traffic.
 
+`pricepoint drift BATCH.parquet` checks one new batch instead of replaying history. It compares the batch with `artifacts/training_features.parquet` by default, scores each contract feature with PSI on training-quantile bins and the product category with PSI on category shares, and labels each one `ok`, `warn` or `alert` using the thresholds in `config/drift.json`. The JSON report goes to `.cache/drift/report.json` unless `--output` names another path. It lists every score, the thresholds used and the row counts. Add `--fail-on-alert` where a scheduler should stop on an alert. Running it on `artifacts/test_features.parquet` shows the limit described above: one held-out week compared with every training week alerts on calendar and age features whether or not demand changed. Read the per-feature statuses rather than the overall flag before deciding anything.
+
 ## Latency diagnosis
 
 Compare like with like. `latency-gate.json` measures the warm isolated candidate path. `loadtest-inprocess.json` measures full ASGI requests with enabled shadow work. The container CI artifact measures TCP HTTP against the built image, and records resolved image identities alongside the result. A passing isolated gate cannot be substituted for full HTTP latency.

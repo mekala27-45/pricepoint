@@ -69,6 +69,7 @@ uv run pricepoint data
 uv run pricepoint train
 uv run python -c "from pricepoint_data.verification import verify_panel; verify_panel('data/silver/panel.parquet', 'artifacts')"
 uv run pricepoint monitor
+uv run pricepoint drift artifacts/test_features.parquet
 uv run python -m scripts.package_artifacts
 uv run python -m scripts.loadtest --seconds 30 --concurrency 4
 uv run python -m scripts.validate_synthetic
@@ -94,6 +95,7 @@ Products must have historical sales and price variation before each fold. Credit
 - Promotion requires better aggregate error, bounded category regression, measured inference latency, held-out coverage, an exact schema, and independent feature agreement.
 - Shadow scoring logs both model versions and their disagreement; only the incumbent is returned.
 - Monitoring computes every feature's PSI, prediction KS, realized WAPE, and cooldown-controlled retraining decisions. The historical simulation respects when sales become observable.
+- `pricepoint drift` compares a new feature batch with the training reference. It scores every contract feature and the product category with PSI, applies the warn and alert thresholds in `config/drift.json`, and writes a JSON report. `--fail-on-alert` turns an alert into a nonzero exit. A single-week batch alerts on date-derived features by construction.
 - A single-prediction inference benchmark and an end-to-end HTTP benchmark measure different paths. Their methodologies are published separately.
 
 ## Quality checks
