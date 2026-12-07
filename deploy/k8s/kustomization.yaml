@@ -1,0 +1,24 @@
+# Apply with: kubectl apply -k deploy/k8s
+# The image is built from packages/serve/Dockerfile and tagged pricepoint:local.
+# To use another image: kustomize edit set image pricepoint=REGISTRY/pricepoint:TAG
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: pricepoint
+resources:
+  - namespace.yaml
+  - deployment.yaml
+  - service.yaml
+# Settings the service reads from its environment. The generated name carries a
+# content hash, so a changed value rolls the Deployment instead of waiting for
+# a manual restart.
+configMapGenerator:
+  - name: pricepoint-settings
+    options:
+      labels:
+        app.kubernetes.io/name: pricepoint
+        app.kubernetes.io/component: api
+    literals:
+      - PRICEPOINT_REGISTRY=/app/artifacts/registry
+      - PRICEPOINT_PANEL=/app/artifacts/serving_panel.parquet
+      - PRICEPOINT_SHADOW=true
+      - PRICEPOINT_LOG_LEVEL=INFO

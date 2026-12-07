@@ -100,7 +100,7 @@ uv run python scripts/check_no_em_dash.py
 uv run pricepoint check
 ~~~
 
-CI also builds the container, exercises its HTTP endpoints and publishes its latency evidence. The browser client can use a live service by setting NEXT_PUBLIC_API_URL at build time; it uses the bundled incumbent surfaces otherwise.
+CI also builds the container, exercises its HTTP endpoints and publishes its latency evidence. A separate job deploys the manifests in `deploy/k8s` to a local kind cluster and calls the service through a port-forward. The browser client can use a live service by setting NEXT_PUBLIC_API_URL at build time; it uses the bundled incumbent surfaces otherwise.
 
 ## Honest limits
 
