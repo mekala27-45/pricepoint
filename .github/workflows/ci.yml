@@ -284,3 +284,109 @@ jobs:
           name: static-demo
           path: web/out
           if-no-files-found: error
+
+  kubernetes:
+    name: Kubernetes manifests on a local kind cluster
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Build application image
+        run: docker build -f packages/serve/Dockerfile -t pricepoint:local .
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          version: v0.33.0
+          node_image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+          cluster_name: pricepoint
+          wait: 120s
+      - name: Load the image into the cluster
+        run: kind load docker-image pricepoint:local --name pricepoint
+      - name: Apply manifests and wait for the rollout
+        run: |
+          kubectl version
+          kubectl apply -k deploy/k8s
+          kubectl -n pricepoint rollout status deployment/pricepoint --timeout=240s
+          kubectl -n pricepoint get deployment,replicaset,pod,service,configmap -o wide
+      - name: Check settings, security context and restarts in the running pods
+        run: |
+          pod="$(kubectl -n pricepoint get pod -l app.kubernetes.io/name=pricepoint -o jsonpath='{.items[0].metadata.name}')"
+          test "$(kubectl -n pricepoint exec "$pod" -- id -u)" = 10001
+          # The image does not set this variable; only the ConfigMap does.
+          test "$(kubectl -n pricepoint exec "$pod" -- printenv PRICEPOINT_LOG_LEVEL)" = INFO
+          if kubectl -n pricepoint exec "$pod" -- touch /app/write-check; then
+            echo "The container root filesystem is writable"
+            exit 1
+          fi
+          kubectl -n pricepoint exec "$pod" -- touch /tmp/write-check
+          test "$(kubectl -n pricepoint get deployment pricepoint -o jsonpath='{.status.readyReplicas}')" = 2
+          restarts="$(kubectl -n pricepoint get pod -l app.kubernetes.io/name=pricepoint \
+            -o jsonpath='{range .items[*]}{.status.containerStatuses[0].restartCount}{"\n"}{end}')"
+          echo "Container restarts per pod:"
+          echo "$restarts"
+          if echo "$restarts" | grep -qv '^0$'; then
+            echo "A container restarted; check the probes and the logs"
+            exit 1
+          fi
+      - name: Call health and one prediction through a port-forward
+        run: |
+          mkdir -p .cache/k8s
+          kubectl -n pricepoint port-forward service/pricepoint 8080:80 > .cache/k8s/port-forward.log 2>&1 &
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8080/healthz; then
+              break
+            fi
+            sleep 1
+          done
+          echo
+          python3 - <<'PY'
+          import json
+          import urllib.error
+          import urllib.request
+
+          BASE = "http://127.0.0.1:8080"
+
+
+          def call(path, payload=None):
+              body = None if payload is None else json.dumps(payload).encode()
+              request = urllib.request.Request(
+                  BASE + path, data=body, headers={"Content-Type": "application/json"}
+              )
+              with urllib.request.urlopen(request, timeout=10) as response:
+                  return response.status, json.load(response)
+
+
+          with open("artifacts/registry/incumbent.json", encoding="utf-8") as handle:
+              expected = json.load(handle)["version"]
+          status, health = call("/healthz")
+          assert status == 200 and health == {"status": "ok", "model_version": expected}, health
+
+          with open("web/public/bundle.json", encoding="utf-8") as handle:
+              product = json.load(handle)["products"][0]
+          payload = {
+              "product_id": product["id"],
+              "price": product["current_price"],
+              "as_of": product["as_of"],
+          }
+          status, prediction = call("/v1/predict", payload)
+          assert status == 200, status
+          assert prediction["model_version"] == expected, prediction
+          assert prediction["product_id"] == payload["product_id"], prediction
+          low, units, high = (prediction[k] for k in ("interval_low", "units", "interval_high"))
+          assert 0 <= low <= units <= high, prediction
+
+          try:
+              call("/v1/predict", {**payload, "product_id": "UNKNOWN-PRODUCT"})
+          except urllib.error.HTTPError as error:
+              assert error.code == 404, error.code
+          else:
+              raise AssertionError("An unknown product was accepted")
+          print(json.dumps({"request": payload, "health": health, "prediction": prediction}, indent=2))
+          PY
+      - name: Show cluster state after a failure
+        if: failure()
+        run: |
+          kubectl -n pricepoint get all -o wide || true
+          kubectl -n pricepoint describe pod || true
+          kubectl -n pricepoint get events --sort-by=.lastTimestamp || true
+          kubectl -n pricepoint logs -l app.kubernetes.io/name=pricepoint --all-containers --tail=200 || true
+          cat .cache/k8s/port-forward.log || true

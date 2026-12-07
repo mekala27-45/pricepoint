@@ -128,3 +128,20 @@ Investigate changes in source coverage, availability proxies, product mix, and c
 Compare like with like. `latency-gate.json` measures the warm isolated candidate path. `loadtest-inprocess.json` measures full ASGI requests with enabled shadow work. The container CI artifact measures TCP HTTP against the built image, and records resolved image identities alongside the result. A passing isolated gate cannot be substituted for full HTTP latency.
 
 Use the in-repo load generator with the same duration, concurrency, payload population, shadow setting, and transport as the measurement being investigated. Retain raw samples and errors. If latency or errors regress, first inspect logs, whether caches are cold, process resource contention, candidate shadow work, and changes in the feature or model path. Stop publishing new numbers until their artifacts and methodology agree.
+
+## Kubernetes manifests
+
+`deploy/k8s` holds a Kustomize base: a namespace with the restricted Pod Security level, a Deployment, a ClusterIP Service, and a generated ConfigMap with the `PRICEPOINT_*` settings above. The manifests expect the image from `packages/serve/Dockerfile` tagged `pricepoint:local`. Nothing is pushed to a registry, and no secrets are involved.
+
+```sh
+docker build -f packages/serve/Dockerfile -t pricepoint:local .
+kind create cluster --name pricepoint
+kind load docker-image pricepoint:local --name pricepoint
+kubectl apply -k deploy/k8s
+kubectl -n pricepoint rollout status deployment/pricepoint
+kubectl -n pricepoint port-forward service/pricepoint 8080:80
+```
+
+Startup, readiness and liveness probes all call `/healthz`, which answers only after the registry, incumbent and panel have loaded. The startup probe gives that load time before liveness checks begin. Pods run as user 10001 with a read-only root filesystem, every Linux capability dropped, and a small writable `/tmp`. A changed setting produces a new ConfigMap name and therefore a new rollout. The models live in the image, so a model change means a new image tag, set with `kustomize edit set image pricepoint=REGISTRY/pricepoint:TAG`.
+
+Each replica keeps its own in-memory shadow sample and writes its own shadow log lines; collect logs from every pod before reading shadow disagreement. The CI `kubernetes` job applies these manifests to a kind cluster, waits for the rollout, checks pod settings and restarts, and calls `/healthz` and `/v1/predict` through a port-forward. It is a deployment test, not a production environment.

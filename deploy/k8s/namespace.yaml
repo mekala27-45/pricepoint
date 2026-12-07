@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: pricepoint
+  labels:
+    app.kubernetes.io/name: pricepoint
+    pod-security.kubernetes.io/enforce: restricted
