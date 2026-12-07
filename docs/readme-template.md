@@ -40,7 +40,7 @@ npm run dev
 
 On Windows PowerShell, the same uv commands work; Make is optional.
 
-The optional container image serves the committed registry and panel as a non-root user. Beyond the Python base image, it holds only the installed serving packages and those two artifacts:
+The optional container image serves the committed registry and panel as a non-root user. Beyond the Python base image and the OpenMP runtime that LightGBM needs, it holds only the installed serving packages and those two artifacts:
 
 ~~~sh
 docker build -f packages/serve/Dockerfile -t pricepoint .
