@@ -2,9 +2,9 @@
 # Build from the repository root: docker build -f packages/serve/Dockerfile .
 # Base images are pinned by tag and index digest. Update both parts together.
 FROM ghcr.io/astral-sh/uv:0.11.33@sha256:77280f2f771df71f90786c314fe1bbc1e023feac652969bbf139c280babf2eb7 AS uv
-FROM python:3.12.14-slim-bookworm@sha256:392307d22300de8b5986851a12d9176dfc0fc073e65bf6523ebd7dcbeb23564e AS python
+FROM python:3.12.14-slim-bookworm@sha256:392307d22300de8b5986851a12d9176dfc0fc073e65bf6523ebd7dcbeb23564e AS python-base
 
-FROM python AS builder
+FROM python-base AS builder
 COPY --from=uv /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -28,7 +28,7 @@ COPY packages/models/src packages/models/src
 COPY packages/serve/src packages/serve/src
 RUN uv sync --locked --no-dev --package pricepoint-serve --no-editable
 
-FROM python AS runtime
+FROM python-base AS runtime
 LABEL org.opencontainers.image.source="https://github.com/mekala27-45/pricepoint"
 # LightGBM needs the GNU OpenMP runtime.
 RUN apt-get update \
