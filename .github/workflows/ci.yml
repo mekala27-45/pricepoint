@@ -138,17 +138,26 @@ jobs:
           version: "0.11.33"
           enable-cache: true
       - run: uv sync --locked --all-packages --all-groups
-      - name: Resolve exact patch images and record their identities
+      - name: Require digest-pinned base images and record their identities
         run: |
           docker info
-          docker pull python:3.12.14-slim-bookworm
-          docker pull ghcr.io/astral-sh/uv:0.11.33
+          # Every FROM that is not an earlier build stage must name a digest.
+          awk 'toupper($1) == "FROM" {
+                 if (!($2 in stages) && $2 !~ /@sha256:[0-9a-f]+$/) { print "Unpinned base image: " $2; bad = 1 }
+                 if (tolower($3) == "as") stages[$4] = 1
+               }
+               END { exit bad }' packages/serve/Dockerfile
+          mapfile -t bases < <(awk 'toupper($1) == "FROM" && $2 ~ /@sha256:/ { print $2 }' packages/serve/Dockerfile)
+          test "${#bases[@]}" -ge 1
+          for image in "${bases[@]}"; do docker pull "$image"; done
           mkdir -p .cache/container
-          docker image inspect python:3.12.14-slim-bookworm ghcr.io/astral-sh/uv:0.11.33 > .cache/container/base-images.json
+          docker image inspect "${bases[@]}" > .cache/container/base-images.json
       - name: Build application image
         run: |
           docker build --pull -f packages/serve/Dockerfile -t pricepoint .
           docker image inspect pricepoint > .cache/container/application-image.json
+          docker image inspect pricepoint --format 'user={{.Config.User}} size_bytes={{.Size}}'
+          docker history --no-trunc --format '{{.Size}}\t{{.CreatedBy}}' pricepoint | cut -c1-160
       - name: Start service and require healthy artifact loading
         run: |
           docker run --detach --name pricepoint-ci --publish 8000:8000 pricepoint
@@ -160,6 +169,76 @@ jobs:
           done
           docker logs pricepoint-ci
           exit 1
+      - name: Smoke test image hardening, health and one prediction
+        run: |
+          # Non-root user, read-only model files, and no build tools or source tree.
+          test "$(docker exec pricepoint-ci id -u)" = 10001
+          if docker exec pricepoint-ci touch /app/artifacts/registry/incumbent.json; then
+            echo "The service user can modify the model registry"
+            exit 1
+          fi
+          for path in /app/packages /app/scripts /usr/local/bin/uv; do
+            if docker exec pricepoint-ci test -e "$path"; then
+              echo "Unexpected path in runtime image: $path"
+              exit 1
+            fi
+          done
+          # The image's own HEALTHCHECK must report healthy.
+          status=unknown
+          for attempt in $(seq 1 40); do
+            status="$(docker inspect --format '{{.State.Health.Status}}' pricepoint-ci)"
+            if [ "$status" = healthy ]; then
+              break
+            fi
+            sleep 3
+          done
+          echo "Docker health status: $status"
+          test "$status" = healthy
+          python - <<'PY'
+          import json
+          import urllib.error
+          import urllib.request
+
+          BASE = "http://127.0.0.1:8000"
+
+
+          def call(path, payload=None):
+              body = None if payload is None else json.dumps(payload).encode()
+              request = urllib.request.Request(
+                  BASE + path, data=body, headers={"Content-Type": "application/json"}
+              )
+              with urllib.request.urlopen(request, timeout=10) as response:
+                  return response.status, json.load(response)
+
+
+          with open("artifacts/registry/incumbent.json", encoding="utf-8") as handle:
+              expected = json.load(handle)["version"]
+          status, health = call("/healthz")
+          assert status == 200 and health == {"status": "ok", "model_version": expected}, health
+
+          with open("web/public/bundle.json", encoding="utf-8") as handle:
+              product = json.load(handle)["products"][0]
+          payload = {
+              "product_id": product["id"],
+              "price": product["current_price"],
+              "as_of": product["as_of"],
+          }
+          status, prediction = call("/v1/predict", payload)
+          assert status == 200, status
+          assert prediction["model_version"] == expected, prediction
+          assert prediction["product_id"] == payload["product_id"], prediction
+          low, units, high = (prediction[k] for k in ("interval_low", "units", "interval_high"))
+          assert 0 <= low <= units <= high, prediction
+          assert abs(prediction["revenue"] - units * payload["price"]) <= 1e-9 * max(1.0, units)
+
+          try:
+              call("/v1/predict", {**payload, "product_id": "UNKNOWN-PRODUCT"})
+          except urllib.error.HTTPError as error:
+              assert error.code == 404, error.code
+          else:
+              raise AssertionError("An unknown product was accepted")
+          print(json.dumps({"request": payload, "health": health, "prediction": prediction}, indent=2))
+          PY
       - name: Measure HTTP latency and throughput
         run: uv run python scripts/loadtest.py --url http://127.0.0.1:8000 --container --seconds 30 --concurrency 4 --output artifacts/loadtest-container.json
       - name: Collect container logs
